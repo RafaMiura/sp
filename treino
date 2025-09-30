@@ -1,0 +1,261 @@
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^0.13.5
+  carousel_slider: ^4.2.1
+
+  lib/
+  ├── main.dart
+  ├── models/
+  │     └── game.dart
+  ├── services/
+  │     └── api_service.dart
+  └── screens/
+        ├── game_list_screen.dart
+        └── game_form_screen.dart
+
+
+main -> 
+import 'package:flutter/material.dart';
+import 'screens/game_list_screen.dart';
+
+void main() {
+  runApp(MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Games App',
+      theme: ThemeData(primarySwatch: Colors.blue),
+      home: GameListScreen(),
+    );
+  }
+}
+
+
+models/game.dart -> 
+class Game {
+  final String id;
+  final String name;
+  final String genre;
+  final String platform;
+  final String imageUrl;
+
+  Game({required this.id, required this.name, required this.genre, required this.platform, required this.imageUrl});
+
+  factory Game.fromJson(Map<String, dynamic> json) {
+    return Game(
+      id: json['id'],
+      name: json['name'],
+      genre: json['genre'],
+      platform: json['platform'],
+      imageUrl: json['imageUrl'],
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'name': name,
+      'genre': genre,
+      'platform': platform,
+      'imageUrl': imageUrl,
+    };
+  }
+}
+
+services/api_service.dart ->
+import 'dart:convert';
+import 'package:http/http.dart' as http;
+import '../models/game.dart';
+
+class ApiService {
+  static const String baseUrl = 'https://videogames-api-bbf46be3e1a8.herokuapp.com';
+
+  static Future<List<String>> fetchBanners() async {
+    final response = await http.get(Uri.parse('$baseUrl/banners'));
+    if (response.statusCode == 200) {
+      return List<String>.from(jsonDecode(response.body));
+    } else {
+      throw Exception('Erro ao carregar banners');
+    }
+  }
+
+  static Future<List<Game>> fetchGames() async {
+    final response = await http.get(Uri.parse('$baseUrl/games'));
+    if (response.statusCode == 200) {
+      final List data = jsonDecode(response.body);
+      return data.map((json) => Game.fromJson(json)).toList();
+    } else {
+      throw Exception('Erro ao carregar jogos');
+    }
+  }
+
+  static Future<void> saveGame(Game game, {bool isEdit = false}) async {
+    final url = isEdit ? '$baseUrl/games/${game.id}' : '$baseUrl/games';
+    final response = await (isEdit
+        ? http.put(Uri.parse(url), body: jsonEncode(game.toJson()), headers: {'Content-Type': 'application/json'})
+        : http.post(Uri.parse(url), body: jsonEncode(game.toJson()), headers: {'Content-Type': 'application/json'}));
+    if (response.statusCode >= 400) throw Exception('Erro ao salvar jogo');
+  }
+
+  static Future<void> deleteGame(String id) async {
+    final response = await http.delete(Uri.parse('$baseUrl/games/$id'));
+    if (response.statusCode >= 400) throw Exception('Erro ao excluir jogo');
+  }
+}
+
+screens/game_list_screen.dart -> 
+import 'package:flutter/material.dart';
+import 'package:carousel_slider/carousel_slider.dart';
+import '../models/game.dart';
+import '../services/api_service.dart';
+import 'game_form_screen.dart';
+
+class GameListScreen extends StatefulWidget {
+  @override
+  _GameListScreenState createState() => _GameListScreenState();
+}
+
+class _GameListScreenState extends State<GameListScreen> {
+  List<String> banners = [];
+  List<Game> games = [];
+
+  @override
+  void initState() {
+    super.initState();
+    loadData();
+  }
+
+  Future<void> loadData() async {
+    banners = await ApiService.fetchBanners();
+    games = await ApiService.fetchGames();
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text('Lista de Jogos')),
+      body: Column(
+        children: [
+          CarouselSlider(
+            items: banners.map((url) => Image.network(url, fit: BoxFit.cover)).toList(),
+            options: CarouselOptions(height: 150, autoPlay: true),
+          ),
+          Expanded(
+            child: ListView.builder(
+              itemCount: games.length,
+              itemBuilder: (context, index) {
+                final game = games[index];
+                return ListTile(
+                  leading: Image.network(game.imageUrl, width: 50),
+                  title: Text(game.name),
+                  subtitle: Text('${game.genre} - ${game.platform}'),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => GameFormScreen(game: game)),
+                    ).then((_) => loadData());
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton(
+        child: Icon(Icons.add),
+        onPressed: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => GameFormScreen()),
+          ).then((_) => loadData());
+        },
+      ),
+    );
+  }
+}
+
+
+screens/game_form_screen.dart -> 
+import 'package:flutter/material.dart';
+import '../models/game.dart';
+import '../services/api_service.dart';
+
+class GameFormScreen extends StatefulWidget {
+  final Game? game;
+  GameFormScreen({this.game});
+
+  @override
+  _GameFormScreenState createState() => _GameFormScreenState();
+}
+
+class _GameFormScreenState extends State<GameFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+  late TextEditingController nameCtrl;
+  late TextEditingController genreCtrl;
+  late TextEditingController platformCtrl;
+  late TextEditingController imageUrlCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    nameCtrl = TextEditingController(text: widget.game?.name ?? '');
+    genreCtrl = TextEditingController(text: widget.game?.genre ?? '');
+    platformCtrl = TextEditingController(text: widget.game?.platform ?? '');
+    imageUrlCtrl = TextEditingController(text: widget.game?.imageUrl ?? '');
+  }
+
+  Future<void> save() async {
+    if (_formKey.currentState!.validate()) {
+      final game = Game(
+        id: widget.game?.id ?? '',
+        name: nameCtrl.text,
+        genre: genreCtrl.text,
+        platform: platformCtrl.text,
+        imageUrl: imageUrlCtrl.text,
+      );
+      await ApiService.saveGame(game, isEdit: widget.game != null);
+      Navigator.pop(context);
+    }
+  }
+
+  Future<void> delete() async {
+    if (widget.game != null) {
+      await ApiService.deleteGame(widget.game!.id);
+      Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.game == null ? 'Novo Jogo' : 'Editar Jogo')),
+      body: Padding(
+        padding: EdgeInsets.all(16),
+        child: Form(
+          key: _formKey,
+          child: ListView(
+            children: [
+              TextFormField(controller: nameCtrl, decoration: InputDecoration(labelText: 'Nome'), validator: (v) => v!.isEmpty ? 'Obrigatório' : null),
+              TextFormField(controller: genreCtrl, decoration: InputDecoration(labelText: 'Gênero'), validator: (v) => v!.isEmpty ? 'Obrigatório' : null),
+              TextFormField(controller: platformCtrl, decoration: InputDecoration(labelText: 'Plataforma'), validator: (v) => v!.isEmpty ? 'Obrigatório' : null),
+              TextFormField(controller: imageUrlCtrl, decoration: InputDecoration(labelText: 'URL da Imagem'), validator: (v) => v!.isEmpty ? 'Obrigatório' : null),
+              SizedBox(height: 10),
+              if (imageUrlCtrl.text.isNotEmpty)
+                Image.network(imageUrlCtrl.text, height: 150, errorBuilder: (_, __, ___) => Text('Imagem inválida')),
+              SizedBox(height: 20),
+              ElevatedButton(onPressed: save, child: Text('Salvar')),
+              if (widget.game != null)
+                ElevatedButton(onPressed: delete, child: Text('Excluir'), style: ElevatedButton.styleFrom(primary: Colors.red)),
+              TextButton(onPressed: () => Navigator.pop(context), child: Text('Cancelar')),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
